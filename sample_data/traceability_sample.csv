@@ -1,0 +1,14 @@
+requirement,test_case,automated_test,bug_id
+R1,TC-01,tests/test_api.py::test_search_finds_trip,
+R1,TC-02,tests/test_api.py::test_search_date_window,BUG-01
+R2,TC-05,tests/test_ui.py::test_seat_map_has_40_seats,BUG-02
+R3,TC-07,tests/test_rules.py::test_passenger_count,BUG-03
+R4,TC-10,tests/test_rules.py::test_phone_numbers,BUG-04
+R5,TC-12,tests/test_rules.py::test_seat_fare,BUG-09
+R6,TC-15,tests/test_rules.py::test_promo_codes,BUG-08
+R7,TC-17,tests/test_api.py::test_quote_total,BUG-07
+R8,TC-19,tests/test_api.py::test_booking_created,
+R9,TC-21,tests/test_api.py::test_find_booking,
+r10 ,TC-23,tests/test_rules.py::test_refund_table,BUG-06
+R12,,,
+R13,TC-27,tests/test_api.py::test_error_format,

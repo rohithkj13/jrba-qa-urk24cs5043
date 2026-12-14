@@ -1,0 +1,21 @@
+name: tests
+on: [push, pull_request]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - run: python -m playwright install --with-deps chromium
+      - run: python -m pytest -v --junitxml=out/results.xml
+      - run: python qa_metrics.py out/results.xml bugs.csv traceability.csv
+        if: always()
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: test-results
+          path: out/

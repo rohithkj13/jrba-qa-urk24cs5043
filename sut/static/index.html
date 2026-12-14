@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SeatBook – Aavaram Travels</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <h1>Aavaram Travels <span class="sub">SeatBook</span></h1>
+    <p class="tag">Madurai · Chennai · Coimbatore · Tirunelveli · Bengaluru &nbsp;|&nbsp; <span id="version" data-testid="version"></span></p>
+  </header>
+  <main>
+    <section id="search-section">
+      <h2>1. Find a bus</h2>
+      <form id="search-form" autocomplete="off">
+        <label>From <input id="from" name="from" list="cities" data-testid="from" placeholder="e.g. Madurai"></label>
+        <label>To <input id="to" name="to" list="cities" data-testid="to" placeholder="e.g. Chennai"></label>
+        <label>Date <input id="date" name="date" type="date" data-testid="date"></label>
+        <button id="search-btn" type="submit" data-testid="search-btn">Search</button>
+      </form>
+      <datalist id="cities">
+        <option value="Madurai"><option value="Chennai"><option value="Coimbatore"><option value="Tirunelveli"><option value="Bengaluru">
+      </datalist>
+      <p id="search-msg" class="msg" data-testid="search-msg" role="status"></p>
+      <div id="results" data-testid="results"></div>
+    </section>
+
+    <section id="seat-section" hidden>
+      <h2>2. Choose seats <span id="trip-label" class="muted"></span></h2>
+      <p class="muted">Grey seats are taken. You can choose up to 6 seats. Seats 1 and 2 are kept for the operator.</p>
+      <div id="seat-map" data-testid="seat-map"></div>
+      <p id="seat-msg" class="msg" data-testid="seat-msg" role="status"></p>
+    </section>
+
+    <section id="passenger-section" hidden>
+      <h2>3. Passenger details</h2>
+      <div id="passengers" data-testid="passengers"></div>
+      <div class="grid">
+        <label>Mobile number <input id="phone" data-testid="phone" inputmode="numeric" placeholder="10 digits"></label>
+        <label>Email (optional) <input id="email" data-testid="email" type="text"></label>
+        <label>Promo code <input id="promo" data-testid="promo" placeholder="optional"></label>
+        <label class="check"><input id="flexi" data-testid="flexi" type="checkbox"> Add Flexi cancellation (Rs. 99)</label>
+      </div>
+      <button id="quote-btn" type="button" data-testid="quote-btn">Get price</button>
+      <button id="book-btn" type="button" data-testid="book-btn">Book now</button>
+      <p id="book-msg" class="msg error" data-testid="book-msg" role="alert"></p>
+      <table id="price" data-testid="price" hidden>
+        <tr><td>Fare (after concessions)</td><td id="p-subtotal" data-testid="subtotal"></td></tr>
+        <tr><td>Promo discount</td><td id="p-discount" data-testid="discount"></td></tr>
+        <tr><td>GST 5%</td><td id="p-gst" data-testid="gst"></td></tr>
+        <tr><td>Flexi fee</td><td id="p-flexi" data-testid="flexi-fee"></td></tr>
+        <tr class="total"><td>Total</td><td id="p-total" data-testid="total"></td></tr>
+      </table>
+    </section>
+
+    <section id="confirmation" data-testid="confirmation" hidden>
+      <h2>Booking confirmed</h2>
+      <p>Your PNR is <strong id="c-pnr" data-testid="pnr"></strong>. Amount paid: <strong id="c-total" data-testid="paid"></strong></p>
+      <p data-testid="helpline">Need help? Email us at help@aavaram.exmaple – we reply within 24 hours.</p>
+      <button id="new-btn" type="button" data-testid="new-btn">Book another trip</button>
+    </section>
+
+    <section id="manage-section">
+      <h2>My booking</h2>
+      <form id="find-form" autocomplete="off">
+        <label>PNR <input id="pnr-input" data-testid="pnr-input" placeholder="e.g. AV100001"></label>
+        <button id="find-btn" type="submit" data-testid="find-btn">Find booking</button>
+      </form>
+      <p id="find-msg" class="msg error" data-testid="find-msg" role="alert"></p>
+      <div id="booking-details" data-testid="booking-details" hidden>
+        <p>PNR <strong id="b-pnr"></strong> · <span id="b-trip"></span> · Status: <strong id="b-status" data-testid="booking-status"></strong></p>
+        <ul id="b-passengers" data-testid="booking-passengers"></ul>
+        <p>Total paid: <strong id="b-total" data-testid="booking-total"></strong></p>
+        <button id="cancel-btn" type="button" data-testid="cancel-btn">Cancel this booking</button>
+        <p id="refund-msg" class="msg" data-testid="refund" role="status"></p>
+      </div>
+    </section>
+  </main>
+  <footer>Aavaram Travels (fictional) · SeatBook – test build for the JRBA QA assessment</footer>
+  <script src="/app.js"></script>
+</body>
+</html>
