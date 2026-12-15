@@ -195,3 +195,16 @@ def test_total_format(base_url):
     data = r.json()
     assert isinstance(data["total"], (int, float))
     assert data["total"] == 924
+
+@pytest.mark.api
+def test_booking_rejects_empty_passengers(base_url):
+    body = valid_booking()
+    body["passengers"] = []
+
+    r = requests.post(
+        base_url + "/api/bookings",
+        json=body
+    )
+
+    assert r.status_code == 400
+    assert r.json()["error"] == "INVALID_PASSENGER_COUNT"
