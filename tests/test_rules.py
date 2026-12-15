@@ -1,9 +1,6 @@
 
 import pytest
-from datetime import date, datetime, timedelta
-
-from sut import rules
-pytestmark = pytest.mark.unit
+from datetime import date, timedelta, datetime
 
 from sut.rules import (
     RuleError,
@@ -23,6 +20,8 @@ from sut.rules import (
     hours_between,
 )
 
+pytestmark = pytest.mark.unit
+
 
 def test_round_half_up_normal():
     assert round_half_up(125) == 1
@@ -38,8 +37,16 @@ def test_round_half_up_zero():
 
 @pytest.mark.parametrize(
     "age, expected",
-    [(5, "child"), (11, "child"), (12, "adult"),
-     (30, "adult"), (59, "adult"), (60, "adult"), (61, "senior"), (99, "senior")]
+    [
+        (5, "child"),
+        (11, "child"),
+        (12, "adult"),
+        (30, "adult"),
+        (59, "adult"),
+        (60, "adult"),
+        (61, "senior"),
+        (99, "senior"),
+    ],
 )
 def test_fare_category(age, expected):
     assert fare_category(age) == expected
@@ -47,7 +54,14 @@ def test_fare_category(age, expected):
 
 @pytest.mark.parametrize(
     "age, expected",
-    [(5, 50), (11, 50), (12, 100), (30, 100), (60, 100), (61, 75)]
+    [
+        (5, 50),
+        (11, 50),
+        (12, 100),
+        (30, 100),
+        (60, 100),
+        (61, 75),
+    ],
 )
 def test_seat_fare(age, expected):
     assert seat_fare(100, age) == expected
@@ -79,7 +93,10 @@ def test_validate_phone_valid():
     validate_phone("9123456789")
 
 
-@pytest.mark.parametrize("phone", ["1234567890", "91234", "abcdefghij", ""])
+@pytest.mark.parametrize(
+    "phone",
+    ["1234567890", "91234", "abcdefghij", ""],
+)
 def test_validate_phone_invalid(phone):
     with pytest.raises(RuleError) as exc:
         validate_phone(phone)
@@ -95,7 +112,10 @@ def test_validate_email_optional():
     validate_email("")
 
 
-@pytest.mark.parametrize("email", ["wrong", "abc@", "a b@example.com"])
+@pytest.mark.parametrize(
+    "email",
+    ["wrong", "abc@", "a b@example.com"],
+)
 def test_validate_email_invalid(email):
     with pytest.raises(RuleError) as exc:
         validate_email(email)
@@ -108,7 +128,10 @@ def test_validate_passengers_valid():
     ])
 
 
-@pytest.mark.parametrize("passengers", [[], None, "invalid", [1]])
+@pytest.mark.parametrize(
+    "passengers",
+    [[], None, "invalid", [1]],
+)
 def test_validate_passengers_invalid(passengers):
     with pytest.raises(RuleError):
         validate_passengers(passengers)
@@ -119,8 +142,10 @@ def test_duplicate_passenger_seat_invalid():
         {"name": "Rohith Kumar", "age": 21, "seat": 3},
         {"name": "Arun Kumar", "age": 22, "seat": 3},
     ]
+
     with pytest.raises(RuleError) as exc:
         validate_passengers(passengers)
+
     assert exc.value.code == "INVALID_SEAT"
 
 
@@ -131,15 +156,19 @@ def test_check_travel_date_today():
 
 def test_check_travel_date_past_invalid():
     today = date(2026, 12, 14)
+
     with pytest.raises(RuleError) as exc:
         check_travel_date(today - timedelta(days=1), today)
+
     assert exc.value.code == "DATE_OUT_OF_RANGE"
 
 
 def test_check_travel_date_day_30_boundary():
     today = date(2026, 12, 14)
+
     with pytest.raises(RuleError) as exc:
         check_travel_date(today + timedelta(days=30), today)
+
     assert exc.value.code == "DATE_OUT_OF_RANGE"
 
 
@@ -154,17 +183,20 @@ def test_promo_first50_valid():
 def test_promo_first50_invalid():
     with pytest.raises(RuleError) as exc:
         promo_discount("FIRST50", 400, True)
+
     assert exc.value.code == "PROMO_NOT_APPLICABLE"
 
 
 def test_invalid_promo():
     with pytest.raises(RuleError) as exc:
         promo_discount("UNKNOWN", 1000, True)
+
     assert exc.value.code == "INVALID_PROMO"
 
 
 def test_price_breakdown():
     result = price(100, [21], flexi=True)
+
     assert result["subtotal"] == 100
     assert result["gst"] == 5
     assert result["flexi_fee"] == 99
@@ -173,7 +205,12 @@ def test_price_breakdown():
 
 @pytest.mark.parametrize(
     "hours, expected",
-    [(48, 90), (24, 75), (6, 50), (5, 0)]
+    [
+        (48, 90),
+        (24, 75),
+        (6, 50),
+        (5, 0),
+    ],
 )
 def test_refund_percent(hours, expected):
     assert refund_percent(hours, False, False) == expected
@@ -191,15 +228,17 @@ def test_refund_amount_operator_cancel():
     booking_price = {
         "taxable": 100,
         "gst": 5,
-        "total": 204
+        "total": 204,
     }
+
     assert refund_amount(booking_price, 5, False, True) == 204
 
 
 def test_hours_between():
     now = date(2026, 12, 14)
     departure = date(2026, 12, 15)
+
     assert hours_between(
-        __import__("datetime").datetime.combine(now, __import__("datetime").datetime.min.time()),
-        __import__("datetime").datetime.combine(departure, __import__("datetime").datetime.min.time())
+        datetime.combine(now, datetime.min.time()),
+        datetime.combine(departure, datetime.min.time()),
     ) == 24
