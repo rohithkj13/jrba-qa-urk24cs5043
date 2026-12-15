@@ -180,3 +180,17 @@ def test_invalid_json_request(base_url):
     )
     assert r.status_code == 400
     assert r.json()["error"] == "INVALID_JSON"
+    @pytest.mark.api
+def test_total_format(base_url):
+    body = valid_booking()
+    body["passengers"][0]["age"] = 21
+
+    r = requests.post(
+        base_url + "/api/quote",
+        json=body
+    )
+
+    assert r.status_code == 200
+    data = r.json()
+    assert isinstance(data["total"], (int, float))
+    assert data["total"] == 924
