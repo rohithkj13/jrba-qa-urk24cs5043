@@ -1,4 +1,6 @@
+
 name: tests
+
 on: [push, pull_request]
 
 jobs:
@@ -11,6 +13,7 @@ jobs:
           python-version: "3.12"
       - run: pip install -r requirements.txt
       - run: python -m playwright install --with-deps chromium
+      - run: mkdir -p out
       - run: python -m pytest -v --junitxml=out/results.xml
       - run: python tests/qa_metrics.py out/results.xml sample_data/bugs_sample.csv sample_data/traceability_sample.csv
         if: always()
