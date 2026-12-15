@@ -1,7 +1,7 @@
 bug_id,title,requirement,severity,priority,status
 BUG-01,Search button does nothing when the From field has a trailing space,R1,Major,P1,Fixed
 BUG-02,Seat map shows 41 seats on the Chennai bus,R2,Minor,P2,Closed
-BUG-03,Booking accepted with an empty passenger list,R3,Critical,P1,Open
+BUG-03,Booking accepted with an empty passenger list,R3,Critical,P1,Fixed
 BUG-04,Email field rejects addresses with a plus sign,R4,Minor,P3,Open
 BUG-05,Total on the confirmation page is not formatted with commas,R11,Trivial,P3,Open
 BUG-06,Refund shown as negative after a double click on Cancel,R10,Major,P1,Reopened
