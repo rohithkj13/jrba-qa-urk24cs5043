@@ -9,7 +9,7 @@ R6,TC-15,tests/test_rules.py::test_promo_codes,BUG-08
 R7,TC-17,tests/test_api.py::test_quote_total,BUG-07
 R8,TC-19,tests/test_api.py::test_booking_created,
 R9,TC-21,tests/test_api.py::test_find_booking,
-R10,TC-23,tests/test_rules.py::test_refund_table,BUG-06
+R10,TC-23,tests/test_rules.py::test_refund_percent,BUG-06
 R11,TC-25,tests/test_api.py::test_total_format,
 R12,TC-26,tests/test_rules.py::test_accessibility,
 R13,TC-27,tests/test_api.py::test_error_format,
