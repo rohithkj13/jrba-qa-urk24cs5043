@@ -1,151 +1,570 @@
-"""SeatBook 1.0 – business rules (fares, promo codes, GST, validation, refunds).
 
-Aavaram Travels (fictional). See docs/SRS_v1.0.md for the requirements.
+"""SeatBook 1.0 – web server (Python standard library only).
+
+Run:
+    python -m sut
+    python -m sut --port 8123
 """
+
+import json
+import mimetypes
+import os
 import re
-from datetime import date, datetime, timedelta
+import threading
 
-GST_PERCENT = 5
-FLEXI_FEE = 99
-MAX_PASSENGERS = 6
-BOOKING_WINDOW_DAYS = 30
-NAME_RE = re.compile(r"^[A-Za-z][A-Za-z .]{0,38}[A-Za-z.]$")
-PHONE_RE = re.compile(r"^[5-9]\d{9}$")
-EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$")
+from datetime import date, datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
+
+from . import rules, store
 
 
-class RuleError(Exception):
-    """A request that breaks a business rule. code is the API error code."""
+STATIC = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)),
+    "static"
+)
 
-    def __init__(self, code, message):
-        super().__init__(message)
-        self.code = code
-        self.message = message
-
-
-def round_half_up(numerator, denominator=100):
-    """Integer division rounded to the nearest whole number, .5 going up (inputs are >= 0)."""
-    return (numerator * 2 + denominator) // (denominator * 2)
+CONFLICT = {
+    "SEAT_TAKEN",
+    "ALREADY_CANCELLED",
+    "TRIP_CANCELLED"
+}
 
 
-def fare_category(age):
-    """R5: 'child' for 5-11, 'adult' for 12-59, 'senior' for 60-99."""
-    if age < 12:
-        return "child"
-    if age > 60:
-        return "senior"
-    return "adult"
+class Handler(BaseHTTPRequestHandler):
+
+    server_version = "SeatBook/" + store.APP_VERSION
+
+    def log_message(self, fmt, *args):
+        if os.environ.get("SEATBOOK_LOG"):
+            super().log_message(fmt, *args)
+
+    # --------------------------------------------------
+    # RESPONSE HELPERS
+    # --------------------------------------------------
+
+    def send_json(self, status, obj):
+        data = json.dumps(obj).encode("utf-8")
+
+        self.send_response(status)
+        self.send_header(
+            "Content-Type",
+            "application/json; charset=utf-8"
+        )
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+
+        self.wfile.write(data)
+
+    def error(self, status, code, message):
+        self.send_json(
+            status,
+            {
+                "error": code,
+                "message": message
+            }
+        )
+
+    def rule_error(self, error):
+        status = 409 if error.code in CONFLICT else 400
+
+        self.error(
+            status,
+            error.code,
+            error.message
+        )
+
+    # --------------------------------------------------
+    # JSON REQUEST VALIDATION
+    # --------------------------------------------------
+
+    def read_json(self):
+        content_length = self.headers.get("Content-Length", "0")
+
+        try:
+            length = int(content_length)
+        except (TypeError, ValueError):
+            raise ValueError("Invalid Content-Length")
+
+        if length < 0:
+            raise ValueError("Invalid Content-Length")
+
+        if length > 1024 * 1024:
+            raise ValueError("Request body too large")
+
+        if length == 0:
+            return {}
+
+        raw = self.rfile.read(length)
+
+        if len(raw) != length:
+            raise ValueError("Incomplete request body")
+
+        body = json.loads(raw.decode("utf-8"))
+
+        if not isinstance(body, dict):
+            raise ValueError("Request body must be a JSON object")
+
+        return body
+
+    # --------------------------------------------------
+    # SAFE REQUEST HANDLING
+    # --------------------------------------------------
+
+    def do_GET(self):
+        self._safe(self._get)
+
+    def do_POST(self):
+        self._safe(self._post)
+
+    def _safe(self, function):
+        try:
+            function()
+
+        except rules.RuleError as error:
+            self.rule_error(error)
+
+        except (BrokenPipeError, ConnectionResetError):
+            # Client disconnected before receiving the response.
+            pass
+
+        except Exception:
+            # Do not expose internal server details to clients.
+            try:
+                self.error(
+                    500,
+                    "INTERNAL_ERROR",
+                    "Unexpected error."
+                )
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+
+    # --------------------------------------------------
+    # GET ROUTES
+    # --------------------------------------------------
+
+    def _get(self):
+        url = urlparse(self.path)
+        path = url.path
+
+        try:
+
+            # Health check
+            if path == "/api/health":
+                return self.send_json(
+                    200,
+                    {
+                        "status": "ok",
+                        "app": "SeatBook",
+                        "version": store.APP_VERSION,
+                        "now": store.now().isoformat(
+                            timespec="seconds"
+                        )
+                    }
+                )
+
+            # Search trips
+            if path == "/api/trips":
+
+                query = {
+                    key: value[0]
+                    for key, value in parse_qs(
+                        url.query
+                    ).items()
+                }
+
+                for key in ("from", "to", "date"):
+                    if not query.get(key, "").strip():
+                        return self.error(
+                            400,
+                            "MISSING_FIELD",
+                            f"'{key}' is required."
+                        )
+
+                try:
+                    travel_date = date.fromisoformat(
+                        query["date"].strip()
+                    )
+
+                except ValueError:
+                    return self.error(
+                        400,
+                        "INVALID_DATE",
+                        "Use the date format YYYY-MM-DD."
+                    )
+
+                rules.check_travel_date(
+                    travel_date,
+                    store.today()
+                )
+
+                trips = store.search(
+                    query["from"],
+                    query["to"],
+                    travel_date
+                )
+
+                return self.send_json(
+                    200,
+                    {"trips": trips}
+                )
+
+            # Seat availability
+            match = re.fullmatch(
+                r"/api/trips/([A-Z]{3}-[A-Z]{3}-\d{8})/seats",
+                path
+            )
+
+            if match:
+                trip_id = match.group(1)
+                trip = store.trip(trip_id)
+
+                if trip is None:
+                    return self.error(
+                        404,
+                        "TRIP_NOT_FOUND",
+                        "No such trip."
+                    )
+
+                return self.send_json(
+                    200,
+                    {
+                        "trip_id": trip_id,
+                        "total": 40,
+                        "taken": sorted(
+                            store.taken_seats(trip_id)
+                        )
+                    }
+                )
+
+            # Get booking by PNR
+            match = re.fullmatch(
+                r"/api/bookings/([^/]+)",
+                path
+            )
+
+            if match:
+                booking = store.get_booking(
+                    match.group(1)
+                )
+
+                if booking is None:
+                    return self.error(
+                        404,
+                        "NOT_FOUND",
+                        "Booking not found."
+                    )
+
+                return self.send_json(
+                    200,
+                    booking
+                )
+
+            # Unknown API route
+            if path.startswith("/api/"):
+                return self.error(
+                    404,
+                    "NOT_FOUND",
+                    "Unknown API path."
+                )
+
+            # Serve frontend files
+            return self.serve_static(path)
+
+        except rules.RuleError as error:
+            return self.rule_error(error)
+
+    # --------------------------------------------------
+    # STATIC FILE HANDLING
+    # --------------------------------------------------
+
+    def serve_static(self, path):
+
+        if path in ("", "/"):
+            path = "/index.html"
+
+        full_path = os.path.realpath(
+            os.path.join(
+                STATIC,
+                path.lstrip("/")
+            )
+        )
+
+        static_root = os.path.realpath(STATIC)
+
+        # Prevent access outside the static directory.
+        try:
+            if os.path.commonpath(
+                [static_root, full_path]
+            ) != static_root:
+                raise ValueError("Invalid static path")
+
+        except ValueError:
+            self.send_response(404)
+            self.end_headers()
+            return
+
+        if not os.path.isfile(full_path):
+            self.send_response(404)
+            self.send_header(
+                "Content-Type",
+                "text/plain; charset=utf-8"
+            )
+            self.end_headers()
+            self.wfile.write(b"Not found")
+            return
+
+        with open(full_path, "rb") as file:
+            data = file.read()
+
+        content_type = (
+            mimetypes.guess_type(full_path)[0]
+            or "application/octet-stream"
+        )
+
+        if (
+            content_type.startswith("text/")
+            or content_type.endswith("javascript")
+        ):
+            content_type += "; charset=utf-8"
+
+        self.send_response(200)
+        self.send_header(
+            "Content-Type",
+            content_type
+        )
+        self.send_header(
+            "Content-Length",
+            str(len(data))
+        )
+        self.send_header(
+            "Cache-Control",
+            "no-store"
+        )
+        self.end_headers()
+
+        self.wfile.write(data)
+
+    # --------------------------------------------------
+    # POST ROUTES
+    # --------------------------------------------------
+
+    def _post(self):
+
+        path = urlparse(self.path).path
+
+        # Read and validate JSON body.
+        try:
+            body = self.read_json()
+
+        except (
+            ValueError,
+            UnicodeDecodeError,
+            json.JSONDecodeError
+        ):
+            return self.error(
+                400,
+                "INVALID_JSON",
+                "The request body must be a valid JSON object."
+            )
+
+        try:
+
+            # Booking quote
+            if path == "/api/quote":
+                result = store.quote(
+                    body,
+                    commit=False
+                )
+
+                return self.send_json(
+                    200,
+                    result
+                )
+
+            # Create booking
+            if path == "/api/bookings":
+                result = store.quote(
+                    body,
+                    commit=True
+                )
+
+                return self.send_json(
+                    201,
+                    result
+                )
+
+            # Cancel booking
+            match = re.fullmatch(
+                r"/api/bookings/([^/]+)/cancel",
+                path
+            )
+
+            if match:
+                result = store.cancel(
+                    match.group(1)
+                )
+
+                return self.send_json(
+                    200,
+                    result
+                )
+
+            # ------------------------------------------
+            # TEST ENDPOINTS
+            # ------------------------------------------
+
+            if path == "/api/_test/reset":
+                store.reset()
+
+                return self.send_json(
+                    200,
+                    {
+                        "status": "reset",
+                        "now": store.now().isoformat(
+                            timespec="seconds"
+                        )
+                    }
+                )
+
+            if path == "/api/_test/clock":
+
+                try:
+                    dt = datetime.fromisoformat(
+                        str(body.get("now"))
+                    )
+
+                except ValueError:
+                    return self.error(
+                        400,
+                        "INVALID_DATE",
+                        'Send {"now": "YYYY-MM-DDTHH:MM:SS"}.'
+                    )
+
+                store.set_now(
+                    dt.replace(tzinfo=None)
+                )
+
+                return self.send_json(
+                    200,
+                    {
+                        "now": store.now().isoformat(
+                            timespec="seconds"
+                        )
+                    }
+                )
+
+            if path == "/api/_test/operator-cancel":
+
+                trip_id = str(
+                    body.get("trip_id", "")
+                )
+
+                trip = store.trip(trip_id)
+
+                if trip is None:
+                    return self.error(
+                        404,
+                        "TRIP_NOT_FOUND",
+                        "No such trip."
+                    )
+
+                store.state["operator_cancelled"].add(
+                    trip["trip_id"]
+                )
+
+                return self.send_json(
+                    200,
+                    {
+                        "trip_id": trip["trip_id"],
+                        "operator_cancelled": True
+                    }
+                )
+
+            # Unknown POST route
+            return self.error(
+                404,
+                "NOT_FOUND",
+                "Unknown API path."
+            )
+
+        except LookupError as error:
+
+            code = (
+                str(error.args[0])
+                if error.args
+                else "NOT_FOUND"
+            )
+
+            return self.error(
+                404,
+                code,
+                "Not found."
+            )
+
+        except rules.RuleError as error:
+            return self.rule_error(error)
 
 
-def seat_fare(base_fare, age):
-    """R5: child pays 50 %, adult 100 %, senior 75 % of the base fare (whole rupees)."""
-    cat = fare_category(age)
-    if cat == "child":
-        return base_fare * 50 // 100
-    if cat == "senior":
-        return base_fare * 75 // 100
-    return base_fare
+# ------------------------------------------------------
+# SERVER STARTUP
+# ------------------------------------------------------
+
+def make_server(port=8000, host="127.0.0.1"):
+    return ThreadingHTTPServer(
+        (host, port),
+        Handler
+    )
 
 
-def validate_name(name):
-    if not isinstance(name, str) or not NAME_RE.match(name.strip()) or len(name.strip()) < 2:
-        raise RuleError("INVALID_NAME", "Name must be 2-40 characters: letters, spaces and dots only.")
+def start_in_thread(port=0):
+    """Start the application in a background thread."""
+
+    server = make_server(port)
+
+    threading.Thread(
+        target=server.serve_forever,
+        daemon=True
+    ).start()
+
+    return (
+        server,
+        f"http://127.0.0.1:{server.server_address[1]}"
+    )
 
 
-def validate_age(age):
-    if isinstance(age, bool) or not isinstance(age, int):
-        raise RuleError("INVALID_AGE", "Age must be a whole number.")
-    if age < 5:
-        raise RuleError("INVALID_AGE", "Children under 5 travel free on a parent's lap - do not book a seat for them.")
-    if age > 99:
-        raise RuleError("INVALID_AGE", "Age must be between 5 and 99.")
+def main(argv=None):
 
+    import argparse
 
-def validate_phone(phone):
-    if not isinstance(phone, str) or not PHONE_RE.match(phone):
-        raise RuleError("INVALID_PHONE", "Phone must be a 10-digit Indian mobile number starting with 6, 7, 8 or 9.")
+    parser = argparse.ArgumentParser(
+        description=(
+            "SeatBook 1.0 (Aavaram Travels) – app under test"
+        )
+    )
 
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=8000
+    )
 
-def validate_email(email):
-    if email in (None, ""):
-        return
-    if not isinstance(email, str) or not EMAIL_RE.match(email):
-        raise RuleError("INVALID_EMAIL", "Email address is not valid.")
+    args = parser.parse_args(argv)
 
+    server = make_server(args.port)
 
-def validate_passengers(passengers):
-    if not isinstance(passengers, list) or not 1 <= len(passengers) <= MAX_PASSENGERS:
-        raise RuleError("INVALID_PASSENGER_COUNT", "A booking must have 1 to 6 passengers.")
-    seats = []
-    for p in passengers:
-        if not isinstance(p, dict):
-            raise RuleError("INVALID_PASSENGER_COUNT", "Each passenger must be an object.")
-        validate_name(p.get("name"))
-        validate_age(p.get("age"))
-        seat = p.get("seat")
-        if isinstance(seat, bool) or not isinstance(seat, int) or not 1 <= seat <= 40:
-            raise RuleError("INVALID_SEAT", "Seat must be a number from 1 to 40.")
-        seats.append(seat)
-    if len(set(seats)) != len(seats):
-        raise RuleError("INVALID_SEAT", "The same seat appears twice in this booking.")
+    print(
+        f"SeatBook {store.APP_VERSION} running at "
+        f"http://127.0.0.1:{args.port} "
+        "(press Ctrl+C to stop)"
+    )
 
+    try:
+        server.serve_forever()
 
-def check_travel_date(travel_date, today):
-    """R1: a trip can be searched and booked from today up to today + 30 days (both included)."""
-    if travel_date < today or travel_date >= today + timedelta(days=BOOKING_WINDOW_DAYS):
-        raise RuleError("DATE_OUT_OF_RANGE", "Travel date must be from today up to 30 days ahead.")
+    except KeyboardInterrupt:
+        print("Stopped.")
 
-
-def promo_discount(code, subtotal, first_booking):
-    """R6: returns the discount in whole rupees (0 when no code is given)."""
-    if code is None:
-        return 0
-    code = str(code).strip()
-    if code == "":
-        return 0
-    if code == "AAVARAM10":
-        return subtotal * 10 // 100
-    if code == "FIRST50":
-        if subtotal >= 500 and first_booking:
-            return 50
-        raise RuleError("PROMO_NOT_APPLICABLE", "FIRST50 needs a subtotal of at least Rs.500 and must be your first booking.")
-    raise RuleError("INVALID_PROMO", "This promo code does not exist.")
-
-
-def price(base_fare, ages, promo=None, flexi=False, first_booking=True):
-    """R5-R7: full price breakdown for one booking."""
-    lines = [seat_fare(base_fare, a) for a in ages]
-    subtotal = sum(lines)
-    discount = promo_discount(promo, subtotal, first_booking)
-    taxable = subtotal - discount
-    gst = round_half_up(taxable * GST_PERCENT)
-    flexi_fee = FLEXI_FEE if flexi else 0
-    return {"lines": lines, "subtotal": subtotal, "discount": discount, "taxable": taxable,
-            "gst": gst, "flexi_fee": flexi_fee, "total": taxable + gst + flexi_fee}
-
-
-def refund_percent(hours_before, flexi, operator_cancelled):
-    """R10 decision table: percentage of (taxable + GST) refunded on cancellation."""
-    if operator_cancelled:
-        return 100
-    if flexi:
-        return 100
-    if hours_before >= 48:
-        return 90
-    if hours_before >= 24:
-        return 75
-    if hours_before >= 6:
-        return 50
-    return 0
-
-
-def refund_amount(booking_price, hours_before, flexi, operator_cancelled):
-    """R10: rupees refunded. Operator cancellation refunds the full total incl. the Flexi fee."""
-    if operator_cancelled:
-        return booking_price["total"]
-    pct = refund_percent(hours_before, flexi, operator_cancelled)
-    return round_half_up((booking_price["taxable"] + booking_price["gst"]) * pct)
-
-
-def hours_between(now, departure):
-    return (departure - now).total_seconds() / 3600
+    finally:
+        server.server_close()
